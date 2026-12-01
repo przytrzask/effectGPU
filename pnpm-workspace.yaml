@@ -1,0 +1,2 @@
+# No native builds are needed: webgpu (Dawn) is not installed (design Q6).
+allowBuilds: {}
