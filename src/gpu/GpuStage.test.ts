@@ -174,7 +174,7 @@ describe("stageOn", () => {
       const { lose, events } = yield* stage
       lose({ reason: "unknown", message: "GPU process crashed" } as GPUDeviceLostInfo)
       const event = yield* Queue.take(events)
-      assert.deepStrictEqual(event, { _tag: "Lost", message: "unknown: GPU process crashed" })
+      assert.deepStrictEqual(event, { _tag: "Lost", message: "unknown: GPU process crashed", at: 0 })
     }).pipe(Effect.scoped))
 
   it.effect("closing the Scope stops the loop, then destroys the ripple; nothing it made stays alive", () =>

@@ -73,7 +73,7 @@ describe("App scene", () => {
 
   it.effect("a device loss remounts the stage on a fresh canvas; after 3, Retry brings it back", () =>
     Effect.gen(function*() {
-      const lost = StageEvent.Lost({ message: "unknown: device lost" })
+      const lost = StageEvent.Lost({ message: "unknown: device lost", at: 0 })
       const args = GpuStage({ settings: defaults, paused: false })
       const scene = yield* HtmlScene.make(App, {})
       scene.expectMount(args)

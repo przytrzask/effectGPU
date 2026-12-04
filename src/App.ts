@@ -11,8 +11,10 @@ import { StatsBar } from "./ui/StatsBar.ts"
 
 export const Status = Schema.Literals(["starting", "running", "recovering", "lost", "unavailable"])
 
-/** Automatic rebuilds after a device loss before the Retry button shows (design Q3). */
+/** Automatic rebuilds within LOSS_WINDOW_MS before the Retry button shows (design Q3). */
 export const MAX_REBUILDS = 3
+/** Only losses this recent count towards MAX_REBUILDS, so an occasional loss always recovers. */
+export const LOSS_WINDOW_MS = 60_000
 
 export const Stats = Schema.Struct({
   fps: Schema.Number,
@@ -28,14 +30,15 @@ export const AppModel = Schema.Struct({
   stats: Schema.Option(Stats),
   backend: Schema.Option(Schema.String),
   status: Status,
-  gpuEpoch: Schema.Number // the keyed provide builds a new Gpu Layer when this changes
+  gpuEpoch: Schema.Number, // the keyed provide builds a new Gpu Layer when this changes
+  recentLosses: Schema.Array(Schema.Number) // loss times (ms) within LOSS_WINDOW_MS
 })
 export type AppModel = typeof AppModel.Type
 
 export const AppMessage = UiSchema.TaggedEnum({
   StartedStage: { backend: Schema.String },
   ReportedStats: Stats.fields,
-  LostDevice: { message: Schema.String },
+  LostDevice: { message: Schema.String, at: Schema.Number },
   FailedGpu: { reason: Schema.String },
   ChangedSetting: { key: SettingKey, value: Schema.Number },
   ToggledGlow: { on: Schema.Boolean },
@@ -48,7 +51,7 @@ type H = Html.H<AppMessage>
 const toMessage = StageEvent.$match({
   Started: ({ backend }) => AppMessage.StartedStage({ backend }),
   Stats: ({ _tag, ...stats }) => AppMessage.ReportedStats(stats),
-  Lost: ({ message }) => AppMessage.LostDevice({ message })
+  Lost: ({ message, at }) => AppMessage.LostDevice({ message, at })
 })
 
 const reasonOf = (failure: AsyncResult.Failure<never, GpuUnavailable>): string =>
@@ -102,16 +105,20 @@ export const AppNoDeps = Html.component({
     stats: Option.none(),
     backend: Option.none(),
     status: "starting" as const,
-    gpuEpoch: 0
+    gpuEpoch: 0,
+    recentLosses: []
   }),
   update: {
     StartedStage: ($, { backend }) => $.evolve({ backend: Option.some(backend), status: "running" }),
     ReportedStats: ($, { _tag, ...stats }) => $.evolve({ stats: Option.some(stats) }),
-    LostDevice: ($) =>
-      $.model.gpuEpoch < MAX_REBUILDS
-        ? $.evolve({ gpuEpoch: (epoch) => epoch + 1, status: "recovering" })
-        : $.evolve({ status: "lost" }),
-    ClickedRetry: ($) => $.evolve({ gpuEpoch: (epoch) => epoch + 1, status: "recovering" }),
+    LostDevice: ($, { at }) => {
+      const recentLosses = [...$.model.recentLosses.filter((t) => at - t < LOSS_WINDOW_MS), at]
+      return recentLosses.length <= MAX_REBUILDS
+        ? $.evolve({ gpuEpoch: (epoch) => epoch + 1, status: "recovering", recentLosses })
+        : $.evolve({ status: "lost", recentLosses })
+    },
+    // A manual Retry starts over: the next losses get their automatic rebuilds again.
+    ClickedRetry: ($) => $.evolve({ gpuEpoch: (epoch) => epoch + 1, status: "recovering", recentLosses: [] }),
     FailedGpu: ($) => $.evolve({ status: "unavailable" }),
     ChangedSetting: ($, { key, value }) => $.evolve({ settings: (settings) => ({ ...settings, [key]: value }) }),
     ToggledGlow: ($, { on }) => $.evolve({ settings: (settings) => ({ ...settings, glow: on }) }),

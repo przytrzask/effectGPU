@@ -61,7 +61,8 @@ describe("App settings and stats", () => {
 })
 
 describe("App GPU recovery", () => {
-  const lost = AppMessage.LostDevice({ message: "unknown: device lost" })
+  const lostAt = (at: number) => AppMessage.LostDevice({ message: "unknown: device lost", at })
+  const lost = lostAt(0)
 
   it.effect("rebuilds on the first 3 losses, then shows lost", () =>
     Effect.gen(function*() {
@@ -87,6 +88,34 @@ describe("App GPU recovery", () => {
       story.send(AppMessage.StartedStage({ backend: "webgpu" }))
       assert.strictEqual(story.model.status, "running")
       assert.deepStrictEqual(story.model.settings, { ...defaults, hue: 0.1 })
+    }))
+
+  it.effect("ClickedRetry resets the count: the next 3 losses rebuild automatically again", () =>
+    Effect.gen(function*() {
+      const story = yield* Story.make(App, {})
+      story.send(lost).send(lost).send(lost).send(lost).send(AppMessage.ClickedRetry())
+      assert.deepStrictEqual(story.model.recentLosses, [])
+
+      story.send(lostAt(1_000)).send(lostAt(1_000)).send(lostAt(1_000))
+      assert.strictEqual(story.model.status, "recovering")
+      assert.strictEqual(story.model.gpuEpoch, 7)
+
+      story.send(lostAt(1_000))
+      assert.strictEqual(story.model.status, "lost")
+    }))
+
+  it.effect("losses older than a minute stop counting, so occasional losses always recover", () =>
+    Effect.gen(function*() {
+      const story = yield* Story.make(App, {})
+      story.send(lostAt(0)).send(lostAt(15_000)).send(lostAt(20_000))
+      // 70 s: the loss at 0 has expired, so this is the 3rd recent loss, not the 4th
+      story.send(lostAt(70_000))
+      assert.strictEqual(story.model.status, "recovering")
+      assert.deepStrictEqual(story.model.recentLosses, [15_000, 20_000, 70_000])
+
+      // a 4th loss inside the window still stops the loop
+      story.send(lostAt(72_000))
+      assert.strictEqual(story.model.status, "lost")
     }))
 
   it.effect("a failed Gpu Layer marks WebGPU unavailable, through onFailure", () =>

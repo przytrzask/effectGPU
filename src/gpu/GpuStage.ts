@@ -23,7 +23,7 @@ export interface Stats {
 export type StageEvent = Data.TaggedEnum<{
   Started: { readonly backend: string }
   Stats: Stats
-  Lost: { readonly message: string }
+  Lost: { readonly message: string; readonly at: number } // at: Clock time in ms
 }>
 export const StageEvent = Data.taggedEnum<StageEvent>()
 
@@ -54,12 +54,13 @@ export const stageOn = (
   Stream.callback<StageEvent, never, Gpu>((queue) =>
     Effect.gen(function*() {
       const root = yield* Gpu
+      const time = yield* Clock.Clock
       // Reports the first loss only: the App rebuilds the root on it (design Q3).
       let lost = false
       const reportLost = (message: string) => {
         if (lost) return
         lost = true
-        Queue.offerUnsafe(queue, StageEvent.Lost({ message }))
+        Queue.offerUnsafe(queue, StageEvent.Lost({ message, at: time.currentTimeMillisUnsafe() }))
       }
       // Every reason counts, 'destroyed' included (unlike the kit's `watch`). When our own
       // Scope closes, this fiber is interrupted before the Layer destroys the root.
