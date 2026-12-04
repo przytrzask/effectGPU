@@ -1,0 +1,8 @@
+# Single-package repo: this file only carries pnpm settings.
+# webgpu (Dawn) is not installed (design Q6), so no GPU native build.
+
+allowBuilds:
+  # Cloudflare's local Workers runtime (pulled in by @alchemy.run/cloudflare); the postinstall checks its platform binary.
+  workerd: true
+  # esbuild's postinstall only verifies its platform binary, which pnpm already installs as an optional dependency.
+  esbuild: false
